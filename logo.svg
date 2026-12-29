@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464.37 464.38">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #31ab4a;
+      }
+
+      .cls-2 {
+        fill: #fff;
+        font-family: ArialRoundedMTBold, 'Arial Rounded MT Bold';
+        font-size: 345.56px;
+      }
+    </style>
+  </defs>
+  <circle class="cls-1" cx="232.19" cy="232.19" r="232.19"/>
+  <text class="cls-2" transform="translate(97.92 355.1)"><tspan x="0" y="0">C</tspan></text>
+</svg>
