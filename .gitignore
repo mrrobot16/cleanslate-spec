@@ -1,0 +1,14 @@
+# OS
+.DS_Store
+
+# Rust
+backend/target/
+backend/.env
+
+# Xcode / watchOS (regenerated via xcodegen)
+watchos/*.xcodeproj/
+watchos/*.xcworkspace/
+watchos/DerivedData/
+watchos/build/
+watchos/Config/Secrets.xcconfig
+*.xcuserdata
