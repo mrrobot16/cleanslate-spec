@@ -1,13 +1,14 @@
 # SPEC.md — Standalone watchOS Daily Tracker + Rust (`axum`) & MongoDB Backend
 
 ## 1. Project Overview
-A monorepo containing:
-1. **`watchos/` — Standalone watchOS App (SwiftUI + SwiftData + HealthKit + XcodeGen):** Zero-friction wrist logger for hydration sips (Small/Medium/Large), sleep/time-in-bed timer, one-tap quick actions, and voice food logging.
-2. **`backend/` — Rust API Service (`axum` + `tokio` + `mongodb`):** Receives `.m4a` voice recordings and batched tracker events from the Apple Watch, holds LLM and database credentials securely on the server, calls the LLM multimodal API, deterministically validates parsed meal JSON, and persists all logs idempotently to MongoDB. Hosted on **Fly.io**.
+A multi-repo workspace containing three sibling repositories:
+1. **`cleanslate-spec/` — Specification & Local Dev Infra:** `SPEC.md`, `ANTIGRAVITY_PROMPT.md`, and `docker-compose.yml` (local MongoDB 8).
+2. **`cleanslate-ios/` — Standalone watchOS App (SwiftUI + SwiftData + HealthKit + XcodeGen):** Zero-friction wrist logger for hydration sips (Small/Medium/Large), sleep/time-in-bed timer, one-tap quick actions, and voice food logging.
+3. **`cleanslate-api-rs/` — Rust API Service (`axum` + `tokio` + `mongodb`):** Receives `.m4a` voice recordings and batched tracker events from the Apple Watch, holds LLM and database credentials securely on the server, calls the LLM multimodal API, deterministically validates parsed meal JSON, and persists all logs idempotently to MongoDB. Hosted on **Fly.io**.
 
 ### Architectural Principles
 * **No Secrets on the Watch:** The watchOS binary only stores `BACKEND_BASE_URL` and a revocable `WATCH_API_TOKEN`. All LLM keys and `MONGODB_URI` stay strictly on the Rust server.
-* **Single Source of Truth (`watchos/project.yml`):** Never hand-edit `.xcodeproj` or `.entitlements` files. Regenerate via `xcodegen generate`.
+* **Single Source of Truth (`cleanslate-ios/project.yml`):** Never hand-edit `.xcodeproj` or `.entitlements` files. Regenerate via `xcodegen generate`.
 * **Offline-First & Idempotent Sync:** Every log (water, sleep, quick action, or voice food recording) is saved to SwiftData on the Watch first with a client-generated `UUID` (`client_id`). The Rust backend upserts by `client_id` so network retries never create duplicates in MongoDB.
 * **Deterministic State Commits:** The LLM only proposes structured JSON (`LlmFoodProposal`). Rust deterministically validates types, bounds, and timestamps before persisting to MongoDB and responding to the Watch.
 
@@ -15,19 +16,19 @@ A monorepo containing:
 
 ## 2. Tech Stack & Requirements
 
-### Backend (`backend/`)
+### Backend (`cleanslate-api-rs/`)
 * **Language:** Rust (Edition 2021 or 2024, MSRV 1.82+)
 * **Web Framework:** `axum` (with `multipart` feature) + `tokio`
 * **Database:** `mongodb = "3.11"` (async driver) + `bson` (with `chrono-0_4` feature)
 * **HTTP Client:** `reqwest` (`rustls-tls`, `json`, `multipart`)
 * **Serialization, Config & Time:** `serde`, `serde_json`, `chrono`, `uuid`, `dotenvy = "0.15"`
 * **Middleware & Observability:** `tower-http` (`trace`, `limit`), `tracing`, `tracing-subscriber`
-* **Local Dev & Deployment:** `docker-compose.yml` (local MongoDB 8), multi-stage `backend/Dockerfile`, and `backend/fly.toml` (Fly.io)
+* **Local Dev & Deployment:** `cleanslate-spec/docker-compose.yml` (local MongoDB 8), multi-stage `cleanslate-api-rs/Dockerfile`, and `cleanslate-api-rs/fly.toml` (Fly.io)
 
-### Apple Watch App (`watchos/`)
+### Apple Watch App (`cleanslate-ios/`)
 * **Platform:** Standalone `watchOS` (Deployment Target: `watchOS 10.0+`, built with `Xcode 26` / `watchOS 26 SDK`)
 * **Language:** Swift 6
-* **Project Generator:** XcodeGen (`watchos/project.yml`)
+* **Project Generator:** XcodeGen (`cleanslate-ios/project.yml`)
 * **Frameworks:** `SwiftUI`, `SwiftData`, `HealthKit`, `AVFoundation`, `UserNotifications`, `WatchKit`
 
 ---
@@ -35,17 +36,20 @@ A monorepo containing:
 ## 3. Repository Structure
 ```text
 .
-├── SPEC.md
-├── ANTIGRAVITY_PROMPT.md
-├── .gitignore
-├── docker-compose.yml               # Local MongoDB for dev/testing
-├── backend/
+├── cleanslate-spec/                 # Spec & local MongoDB docker-compose
+│   ├── SPEC.md
+│   ├── ANTIGRAVITY_PROMPT.md
+│   ├── .gitignore
+│   └── docker-compose.yml           # Local MongoDB for dev/testing
+├── cleanslate-api-rs/               # Rust backend repo
+│   ├── .gitignore
 │   ├── Cargo.toml
 │   ├── Dockerfile
 │   ├── fly.toml                     # Fly.io deployment config
 │   ├── .env.example                 # Committed env template
 │   ├── src/
 │   │   ├── main.rs                  # Axum bootstrap (0.0.0.0:PORT + SIGTERM), MongoDB init, index creation
+│   │   ├── lib.rs                   # Library root for integration tests
 │   │   ├── config.rs                # dotenvy + env var loading & validation
 │   │   ├── auth.rs                  # Bearer token middleware
 │   │   ├── error.rs                 # Typed AppError -> JSON HTTP responses
@@ -65,7 +69,8 @@ A monorepo containing:
 │   │       └── sync.rs              # POST /api/v1/sync/batch
 │   └── tests/
 │       └── api_tests.rs             # Unit & integration tests (mocked LLM + mocked Repo)
-└── watchos/
+└── cleanslate-ios/                  # watchOS / iOS app repo
+    ├── .gitignore
     ├── project.yml                  # XcodeGen configuration (source of truth)
     ├── Config/
     │   ├── Secrets.xcconfig.example # Committed template (uses https:/$()/ escape)
@@ -102,11 +107,11 @@ A monorepo containing:
 
 ---
 
-## 4. Rust Backend & MongoDB Specification (`backend/`)
+## 4. Rust Backend & MongoDB Specification (`cleanslate-api-rs/`)
 
-### Environment Configuration (`backend/.env.example`)
-* `backend/.env.example` is committed to git; `backend/.env` is gitignored.
-* In `src/config.rs`, call `let _ = dotenvy::dotenv();` on startup so local development automatically loads `backend/.env`, while Fly.io injects secrets directly from the environment.
+### Environment Configuration (`cleanslate-api-rs/.env.example`)
+* `cleanslate-api-rs/.env.example` is committed to git; `cleanslate-api-rs/.env` is gitignored.
+* In `src/config.rs`, call `let _ = dotenvy::dotenv();` on startup so local development automatically loads `cleanslate-api-rs/.env`, while Fly.io injects secrets directly from the environment.
 
 ### MongoDB Collections & Indexes (`src/repo/mongo.rs`)
 On startup, `MongoTrackerRepo::ensure_indexes()` idempotently creates:
@@ -198,16 +203,16 @@ On startup, `MongoTrackerRepo::ensure_indexes()` idempotently creates:
 * Parse `eaten_at`: if missing or outside `recorded_at ± 48 hours`, deterministically fall back to `recorded_at`.
 * Cap `items` array to at most 25 entries.
 
-### Fly.io Deployment Requirements (`backend/fly.toml`)
+### Fly.io Deployment Requirements (`cleanslate-api-rs/fly.toml`)
 * **Bind Address:** `src/main.rs` MUST bind to `0.0.0.0:${PORT}` (default `0.0.0.0:8080`), never `127.0.0.1`.
 * **Graceful Shutdown:** Handle `SIGTERM` via `axum::serve(...).with_graceful_shutdown(...)` so Fly Machine stops/redeploys don't drop in-flight audio uploads.
 * **Database:** Use MongoDB Atlas SRV URI in Fly secrets (`fly secrets set MONGODB_URI=...`).
 
 ---
 
-## 5. watchOS Specification (`watchos/`)
+## 5. watchOS Specification (`cleanslate-ios/`)
 
-### XcodeGen (`watchos/project.yml`)
+### XcodeGen (`cleanslate-ios/project.yml`)
 * Modern single-target standalone watchOS app: `type: application`, `platform: watchOS`.
 * `GENERATE_INFOPLIST_FILE: true`, `DEVELOPMENT_TEAM` at the **target level** (placeholder `YOUR_TEAM_ID`).
 * `CURRENT_PROJECT_VERSION: 1`, `MARKETING_VERSION: 1.0.0`.
@@ -243,7 +248,7 @@ Every syncable model tracks `syncedToBackend: Bool` (default `false`) in additio
 Execute one phase at a time. Do not advance until the current phase compiles and passes tests cleanly.
 
 ### Phase 1: Rust Backend Scaffolding & Deterministic Domain Logic
-1. Initialize `backend/` (`Cargo.toml` with `dotenvy`, `axum`, `tokio`, `mongodb`, `reqwest`, `serde`, `chrono`, `uuid`, `tower-http`, `tracing`; `src/config.rs`, `src/error.rs`, `src/auth.rs`, `src/domain/food.rs`, `src/domain/events.rs`, `src/main.rs`).
+1. Initialize `cleanslate-api-rs/` (`Cargo.toml` with `dotenvy`, `axum`, `tokio`, `mongodb`, `reqwest`, `serde`, `chrono`, `uuid`, `tower-http`, `tracing`; `src/config.rs`, `src/error.rs`, `src/auth.rs`, `src/domain/food.rs`, `src/domain/events.rs`, `src/main.rs`).
 2. Implement deterministic validation rules for food proposals and batch sync events, with unit tests.
 3. Verify `cargo test` and `cargo clippy --all-targets -- -D warnings`.
 
@@ -252,13 +257,13 @@ Execute one phase at a time. Do not advance until the current phase compiles and
 2. Implement `LlmClient` trait + live HTTP client (`src/services/llm.rs`).
 3. Implement `GET /health`, `GET /health/live`, `POST /api/v1/food/parse`, and `POST /api/v1/sync/batch`.
 4. Add integration tests (`tests/api_tests.rs`) using a mocked `LlmClient` and mocked `TrackerRepository` covering auth (`401`), oversized audio (`413`), health checks, idempotent batch sync, and out-of-bounds LLM timestamps.
-5. Create multi-stage `backend/Dockerfile` and verify `backend/fly.toml` and `backend/.env.example`.
+5. Create multi-stage `cleanslate-api-rs/Dockerfile` and verify `cleanslate-api-rs/fly.toml` and `cleanslate-api-rs/.env.example`.
 6. Verify `cargo test` and `cargo build --release`.
 
 ### Phase 3: watchOS Project Scaffolding & XcodeGen
-1. Create `watchos/project.yml` and placeholder `Assets.xcassets`.
+1. Create `cleanslate-ios/project.yml` and placeholder `Assets.xcassets`.
 2. Create minimal `WatchTrackerApp.swift` and `RootTabView.swift`.
-3. Run `xcodegen generate` in `watchos/` and verify compilation for watchOS Simulator.
+3. Run `xcodegen generate` in `cleanslate-ios/` and verify compilation for watchOS Simulator.
 
 ### Phase 4: watchOS SwiftData Models & Core Tracking UI
 1. Implement all 5 SwiftData models (including `syncedToBackend`) and `HapticService.swift`.
@@ -278,8 +283,8 @@ Execute one phase at a time. Do not advance until the current phase compiles and
 4. Verify build.
 
 ### Phase 7: End-to-End & TestFlight Readiness Audit
-1. Audit `watchos/project.yml`: verify `GENERATE_INFOPLIST_FILE: true`, all 3 privacy usage descriptions, HealthKit entitlements, and `WKRunsIndependentlyOfCompanionApp: true`.
-2. Confirm no secrets are committed in `backend/` or `watchos/`.
+1. Audit `cleanslate-ios/project.yml`: verify `GENERATE_INFOPLIST_FILE: true`, all 3 privacy usage descriptions, HealthKit entitlements, and `WKRunsIndependentlyOfCompanionApp: true`.
+2. Confirm no secrets are committed in `cleanslate-api-rs/` or `cleanslate-ios/`.
 3. Run final verification commands for both Rust and watchOS and report any warnings.
 
 ---
@@ -287,13 +292,13 @@ Execute one phase at a time. Do not advance until the current phase compiles and
 ## 7. Verification Commands
 ```bash
 # 1. Verify Rust backend
-cd backend
+cd cleanslate-api-rs
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 
 # 2. Verify watchOS app
-cd ../watchos
+cd ../cleanslate-ios
 xcodegen generate
 xcodebuild -project WatchTracker.xcodeproj \
   -scheme WatchTracker \
