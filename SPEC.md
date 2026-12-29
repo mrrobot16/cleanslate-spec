@@ -177,7 +177,18 @@ On startup, `MongoTrackerRepo::ensure_indexes()` idempotently creates:
        ]
      }
      ```
-4. **`POST /api/v1/sync/batch`**
+4. **`POST /api/v1/food/text`**
+   * **Request (`application/json`):**
+     ```json
+     {
+       "client_id": "optional-uuid",
+       "text": "Bone broth, Apple, Oatmeal, Caf pill, Bread loaf + pesto, kiwi",
+       "recorded_at": "optional-RFC3339-UTC",
+       "timezone": "America/New_York"
+     }
+     ```
+   * **Flow:** Calls `LlmClient::parse_food_text` -> runs deterministic validator -> upserts into `food_entries` by `client_id` -> returns `200 OK` JSON (`FoodParseResponse`).
+5. **`POST /api/v1/sync/batch`**
    * **Request (`application/json`):**
      ```json
      {

@@ -19,3 +19,4 @@ Start a new entry by copying [`_template/`](_template/).
 - `006-watchos_healthkit_and_notifications/` — Phase 5: HealthKit writes & local hydration notifications
 - `007-watchos_voice_food_and_sync_pipeline/` — Phase 6: Voice food recording, BackendClient & offline sync queue
 - `008-branding_icon_and_flyio_deployment/` — Phase 7: CleanSlate renames, AppIcon from `logo.svg`, and Fly.io + Atlas deployment
+- `009-text_food_log_endpoint/` — Add `POST /api/v1/food/text` for text-based HTTPS meal logging
